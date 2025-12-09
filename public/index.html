@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Forensic Intake Automation - Evidence Submission</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .drag-over { background-color: #e0f2fe; border-color: #0ea5e9; }
+    .file-list { max-height: 300px; overflow-y: auto; }
+  </style>
+</head>
+<body class="bg-gray-100 font-sans">
+
+  <div class="min-h-screen flex items-center justify-center py-12 px-4">
+    <div class="max-w-3xl w-full bg-white rounded-xl shadow-lg p-8">
+
+      <h1 class="text-3xl font-bold text-center text-indigo-700 mb-8">
+        Forensic Evidence Intake Portal
+      </h1>
+
+      <form id="intakeForm" class="space-y-6">
+        <!-- Case Information -->
+        <div class="grid md:grid-cols-2 gap-6">
+          <div>
+            <label class="block text-sm font-medium text-gray-700">Case Number *</label>
+            <input type="text" name="caseNumber" required 
+                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm h-10 px-3 border"/>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700">Investigator Name *</label>
+            <input type="text" name="investigator" required 
+                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm h-10 px-3 border"/>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700">Case Title / Description *</label>
+          <textarea name="description" rows="3" required
+                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-3 py-2 border"></textarea>
+        </div>
+
+        <!-- File Upload -->
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-2">
+            Evidence Files (images, disks, memory dumps, logs, etc.)
+          </label>
+          <div id="dropZone" 
+               class="border-2 border-dashed border-gray-400 rounded-lg p-12 text-center cursor-pointer hover:border-indigo-500 transition"
+               onclick="document.getElementById('fileInput').click()">
+            <p class="text-gray-600">Drag & drop files here, or <span class="text-indigo-600 font-medium">click to select</span></p>
+            <input type="file" id="fileInput" name="files" multiple hidden />
+          </div>
+
+          <div id="fileList" class="file-list mt-4 space-y-2"></div>
+        </div>
+
+        <!-- Submit -->
+        <div class="flex justify-end space-x-4">
+          <button type="reset" class="px-6 py-2 border border-gray-300 rounded-md text-gray-700 bg-white hover:bg-gray-50">
+            Clear Form
+          </button>
+          <button type="submit" id="submitBtn"
+                  class="px-8 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed">
+            Submit Evidence
+          </button>
+        </div>
+
+        <!-- Progress & Status -->
+        <div id="progressContainer" class="hidden mt-4">
+          <div class="flex items-center justify-between text-sm">
+            <span>Uploading...</span>
+            <span id="progressText">0%</span>
+          </div>
+          <div class="w-full bg-gray-200 rounded-full h-2 mt-2">
+            <div id="progressBar" class="bg-indigo-600 h-2 rounded-full transition-all" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div id="result" class="mt-6 text-center text-lg font-medium hidden"></div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('intakeForm');
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const fileList = document.getElementById('fileList');
+    const progressContainer = document.getElementById('progressContainer');
+    const progressBar = document.getElementById('progressBar');
+    const progressText = document.getElementById('progressText');
+    const result = document.getElementById('result');
+    const submitBtn = document.getElementById('submitBtn');
+
+    let selectedFiles = [];
+
+    // Drag & drop handling
+    ['dragenter', 'dragover'].forEach(e => dropZone.addEventListener(e, () => dropZone.classList.add('drag-over')));
+    ['dragleave', 'drop'].forEach(e => dropZone.addEventListener(e, () => dropZone.classList.remove('drag-over')));
+
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      handleFiles(e.dataTransfer.files);
+    });
+
+    fileInput.addEventListener('change', () => handleFiles(fileInput.files));
+
+    function handleFiles(files) {
+      selectedFiles = [...selectedFiles, ...files];
+      renderFileList();
+    }
+
+    function renderFileList() {
+      fileList.innerHTML = '';
+      selectedFiles.forEach((file, index) => {
+        const div = document.createElement('div');
+        div.className = 'flex justify-between items-center bg-gray-50 p-3 rounded border';
+        div.innerHTML = `
+          <span class="text-sm truncate max-w-xs">${file.name}</span>
+          <button type="button" onclick="removeFile(${index})" class="text-red-600 hover:text-red-800 text-sm">Remove</button>
+        `;
+        fileList.appendChild(div);
+      });
+    }
+
+    window.removeFile = (index) => {
+      selectedFiles.splice(index, 1);
+      renderFileList();
+    };
+
+    // Form submit → n8n webhook
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (selectedFiles.length === 0) {
+        alert('Please attach at least one evidence file.');
+        return;
+      }
+
+      const formData = new FormData(form);
+      selectedFiles.forEach(file => formData.append('files', file));
+
+      // <<<=== PUT YOUR n8n WEBHOOK URL HERE ===>>>
+      const webhookUrl = 'https://yumdoge.app.n8n.cloud/webhook/forensic-intake';
+
+      submitBtn.disabled = true;
+      progressContainer.classList.remove('hidden');
+      result.classList.add('hidden');
+
+      try {
+        const response = await fetch(webhookUrl, {
+          method: 'POST',
+          body: formData,
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          progressBar.style.width = '100%';
+          progressText.textContent = '100%';
+          result.innerHTML = `<span class="text-green-600">✅ Success! Case ${data.caseNumber} received. Check n8n execution.</span>`;
+        } else {
+          throw new Error(data.error || 'Upload failed');
+        }
+      } catch (err) {
+        result.innerHTML = `<span class="text-red-600">Upload failed: ${err.message}</span>`;
+      } finally {
+        submitBtn.disabled = false;
+        result.classList.remove('hidden');
+      }
+    });
+  </script>
+</body>
+</html>
